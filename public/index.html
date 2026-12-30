@@ -63,7 +63,7 @@
 </head>
 <body>
 <div class="screen">
-  <div id="login" class="screen hidden" style="display:flex">
+  <div id="login" class="screen">
     <h1>Семейный чат</h1>
     <p>Семейный мессенджер</p>
     <input id="nameInput" placeholder="Как тебя зовут?" maxlength="20" list="usersList" autocomplete="off">
@@ -73,16 +73,16 @@
     <div id="error"></div>
   </div>
 
-  <div id="chat" class="screen">
+  <div id="chat" class="screen hidden">
     <header>
       <h2>Семейный чат</h2>
       <div class="online" id="online">подключение...</div>
     </header>
     <div class="tabs">
-      <button class="tab active" onclick="switchTab('chat')">💬 Чат</button>
-      <button class="tab" onclick="switchTab('photos')">📷 Фото</button>
-      <button class="tab" onclick="switchTab('notes')">🏠 Сбор семьи</button>
-      <button class="tab" onclick="switchTab('calendar')">📅 Календарь</button>
+      <button class="tab active" onclick="switchTab('chat', event)">💬 Чат</button>
+      <button class="tab" onclick="switchTab('photos', event)">📷 Фото</button>
+      <button class="tab" onclick="switchTab('notes', event)">🏠 Сбор семьи</button>
+      <button class="tab" onclick="switchTab('calendar', event)">📅 Календарь</button>
     </div>
 
     <div id="panel-chat" class="panel">
@@ -119,10 +119,13 @@
 </div>
 
 <script>
-let ws, myName = '', currentTab = 'chat';
+let ws = null, myName = '', currentTab = 'chat';
 let calendarEvents = [];
 
-// Автовход, если уже входил
+function wsReady() {
+  return ws && ws.readyState === WebSocket.OPEN;
+}
+
 window.addEventListener('load', () => {
   const savedName = localStorage.getItem('familyName');
   const savedPass = localStorage.getItem('familyPass');
@@ -147,13 +150,16 @@ function login() {
 function connect(password) {
   const protocol = location.protocol === 'https:' ? 'wss://' : 'ws://';
   ws = new WebSocket(protocol + location.host);
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', name: myName, password }));
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'auth', name: myName, password }));
+  };
+
   ws.onmessage = (e) => {
     const data = JSON.parse(e.data);
     if (data.type === 'auth_ok') {
       document.getElementById('login').classList.add('hidden');
       document.getElementById('chat').classList.remove('hidden');
-      // Список пользователей в datalist
       const dl = document.getElementById('usersList');
       dl.innerHTML = '';
       (data.users || []).forEach(u => {
@@ -169,7 +175,7 @@ function connect(password) {
       scrollBottom();
     } else if (data.type === 'auth_error') {
       document.getElementById('error').textContent = 'Неверный пароль семьи';
-      localStorage.removeItem('familyPass'); // сбросить неверный пароль
+      localStorage.removeItem('familyPass');
     } else if (data.type === 'message') {
       renderMessage(data.message); scrollBottom();
     } else if (data.type === 'photo') {
@@ -196,13 +202,16 @@ function connect(password) {
       }
     }
   };
-  ws.onclose = () => document.getElementById('online').textContent = 'соединение потеряно';
+
+  ws.onclose = () => {
+    document.getElementById('online').textContent = 'соединение потеряно';
+  };
 }
 
-function switchTab(tab) {
+function switchTab(tab, event) {
   currentTab = tab;
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  event.target.classList.add('active');
+  if (event && event.target) event.target.classList.add('active');
   ['chat','photos','notes','calendar'].forEach(p => {
     document.getElementById('panel-' + p).classList.toggle('hidden', p !== tab);
   });
@@ -233,6 +242,7 @@ function renderMessage(m) {
 }
 
 function react(msgId, emoji) {
+  if (!wsReady()) return;
   ws.send(JSON.stringify({ type: 'reaction', msgId, emoji }));
 }
 
@@ -260,6 +270,7 @@ function renderNote(n) {
 }
 
 function addNote() {
+  if (!wsReady()) return;
   const input = document.getElementById('noteInput');
   if (!input.value.trim()) return;
   ws.send(JSON.stringify({ type: 'note', text: input.value }));
@@ -285,6 +296,7 @@ function renderCalendar(e) {
 }
 
 function addCalendar() {
+  if (!wsReady()) return;
   const title = document.getElementById('calTitle').value.trim();
   const date = document.getElementById('calDate').value;
   if (!title || !date) return;
@@ -295,8 +307,9 @@ function addCalendar() {
 
 function send(e) {
   e.preventDefault();
+  if (!wsReady()) return false;
   const input = document.getElementById('input');
-  if (!input.value.trim()) return;
+  if (!input.value.trim()) return false;
   ws.send(JSON.stringify({ type: 'message', text: input.value }));
   input.value = '';
   return false;
